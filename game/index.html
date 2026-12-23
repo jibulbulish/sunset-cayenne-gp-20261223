@@ -10,10 +10,13 @@
 <script>
 "use strict";
 // Sunset Cayenne GP — an original pseudo-3D kart racer in one file.
-// 8 karts, 3 laps, item boxes (cayenne boost / soap bubble / magnet),
-// drift mini-turbos, a live minimap, grandstands, hot-air balloons and
-// trackside banners, rubber-band rivals, synthesized engine + jingles,
-// no assets, no network.
+// 8 karts, 3 laps, item boxes (cayenne boost / soap bubble / magnet /
+// banana peel / cayenne star), pick your kart colour on the grid with
+// keys 1-8, drift mini-turbos, dropped peels that spin rivals, a sky
+// that falls to starry night with headlights by the final lap, a live
+// minimap, grandstands, hot-air balloons, trackside banners, a podium
+// ceremony, rubber-band rivals, synthesized engine + jingles, no
+// assets, no network.
 const cv=document.getElementById('c'),x=cv.getContext('2d'),W=1280,H=720;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),lerp=(a,b,t)=>a+(b-a)*t;
 const overlap=(a,w1,b,w2)=>Math.abs(a-b)<(w1+w2)/2;
@@ -64,9 +67,10 @@ const COLS=['#ffcf3f','#ff5a76','#39c6ff','#7ee06b','#ff8a3d','#b78cff','#3fe0c5
 let pos=0,px=0,speed=0,skyOff=0,hillOff=0,state='grid',countT=3.6,raceT=0,lapT=0,bestLap=0,lap=1,finishPlace=0;
 let item=null,boostT=0,shieldT=0,spinT=0,msg='',msgT=0,shake=0,confetti=[],sparks=[];
 let drift=0,driftCharge=0,smoke=[]; // drift: -1/0/1 while sliding, charge -> mini-turbo
+let playerCol=0,starT=0,peels=[]; // chosen kart colour, star invincibility, dropped peels
 let rivals=[];
 function reset(){buildTrack();pos=0;px=0;speed=0;raceT=0;lapT=0;bestLap=0;lap=1;item=null;
- boostT=shieldT=spinT=0;drift=0;driftCharge=0;smoke=[];
+ boostT=shieldT=spinT=starT=0;drift=0;driftCharge=0;smoke=[];peels=[];
  finishPlace=0;confetti=[];sparks=[];state='grid';countT=3.6;
  rivals=[];for(let i=0;i<7;i++)rivals.push({name:NAMES[i+1],col:COLS[i+1],
   dist:[3000,3000,5600,5600,-2800,-2800,-5600][i],
@@ -92,9 +96,15 @@ addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;audio();
  if(e.key===' '&&state==='race')useItem();
  if(e.key.toLowerCase()==='p'&&(state==='race'||state==='pause'))state=state==='race'?'pause':'race';
  if(e.key.toLowerCase()==='r'){reset();}
+ if(state==='grid'&&e.key>='1'&&e.key<='8'){playerCol=+e.key-1;
+  beep(520+playerCol*60,0.12,'triangle',0.09);}
  if(e.key==='Enter'&&state==='grid'){countT=Math.min(countT,0.01);}});
 addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
 cv.addEventListener('pointerdown',e=>{audio();const r=cv.getBoundingClientRect();
+ const mx2=(e.clientX-r.left)/r.width*W,my2=(e.clientY-r.top)/r.height*H;
+ if(state==='grid'&&my2>448&&my2<512){ // colour swatch row on the grid screen
+  const i=Math.floor((mx2-(W/2-252))/64);
+  if(i>=0&&i<8){playerCol=i;beep(520+i*60,0.12,'triangle',0.09);return;}}
  mouseSteer=(e.clientX-r.left)/r.width*2-1;
  if(state==='finish')reset();});
 cv.addEventListener('pointermove',e=>{if(mouseSteer===null)return;
@@ -106,9 +116,15 @@ function useItem(){if(!item||spinT>0)return;
  if(item==='bubble'){shieldT=6;say('SOAP SHIELD UP');jingle([660,880,990]);}
  if(item==='magnet'){say('MAGNET PULL!');jingle([520,390,520,780]);
   for(const r of rivals)if(r.dist>playerDist()&&r.dist-playerDist()<trackLen*0.12)r.slow=2.2;}
+ if(item==='peel'){peels.push({dist:playerDist()-SEG*2.2,off:px,arm:0.8});
+  say('BANANA PEEL DROPPED!');beep(700,0.18,'sine',0.1);beep(420,0.22,'sine',0.09,0.1);}
+ if(item==='star'){starT=6;boostT=Math.max(boostT,6);say('★ CAYENNE STAR! ★');
+  jingle([1046,1318,1568,2093]);}
  item=null;}
-function grantItem(){const p=place();
- item=p<=2?(Math.random()<0.6?'bubble':'boost'):(Math.random()<0.55?'boost':'magnet');
+function grantItem(){const p=place(),roll=Math.random();
+ item=p<=2?(roll<0.45?'bubble':roll<0.8?'peel':'boost')
+  :p>=6?(roll<0.4?'star':roll<0.75?'boost':'magnet')
+  :(roll<0.4?'boost':roll<0.65?'magnet':roll<0.85?'peel':'bubble');
  say('ITEM: '+item.toUpperCase()+' — SPACE');jingle([880,1174]);}
 // ---------- update ----------
 function update(dt){msgT=Math.max(0,msgT-dt);
@@ -118,6 +134,16 @@ function update(dt){msgT=Math.max(0,msgT-dt);
   return;}
  if(state!=='race')return;
  raceT+=dt;lapT+=dt;boostT=Math.max(0,boostT-dt);shieldT=Math.max(0,shieldT-dt);spinT=Math.max(0,spinT-dt);
+ starT=Math.max(0,starT-dt);
+ if(starT>0&&Math.random()<0.8)sparks.push({x:W/2+(Math.random()-0.5)*300,y:H-150+Math.random()*130,
+  vx:(Math.random()-0.5)*120,vy:-60-Math.random()*120,t:0.55,c:'#ffd94d'});
+ // banana peels: rivals who run over one spin out; so do you, once armed
+ for(const pl of peels){pl.arm=Math.max(0,pl.arm-dt);
+  for(const r of rivals)if(pl.arm<=0&&Math.abs(r.dist-pl.dist)<SEG*0.8&&overlap(r.off,0.55,pl.off,0.45)){
+   r.slow=3.2;pl.dist=-1e12;say(r.name+' SLIPPED ON YOUR PEEL!');jingle([900,700,500,320]);}
+  if(pl.arm<=0&&spinT<=0&&starT<=0&&Math.abs(playerDist()-pl.dist)<SEG*0.8&&overlap(px,0.55,pl.off,0.45)){
+   spinT=1.4;speed*=0.35;pl.dist=-1e12;say('YOU SLIPPED!');beep(320,0.4,'square',0.12);}}
+ peels=peels.filter(pl=>pl.dist>-1e11&&playerDist()-pl.dist<trackLen*1.2);
  const seg=findSeg(pos+PLAYERZ),spdPct=speed/MAXS,dx=dt*2.1*spdPct,startPos=pos;
  let steer=0;
  if(keys['arrowleft']||keys['a'])steer-=1;
@@ -161,7 +187,8 @@ function update(dt){msgT=Math.max(0,msgT-dt);
   const rd=((r.dist%trackLen)+trackLen)%trackLen;
   let dz=rd-(pos+PLAYERZ);if(dz>trackLen/2)dz-=trackLen;if(dz<-trackLen/2)dz+=trackLen;
   if(Math.abs(dz)<SEG*0.9&&overlap(px,0.6,r.off,0.6)&&speed>MAXS*0.25){
-   if(shieldT>0){r.slow=2.6;say('BUBBLE BUMP!');beep(300,0.25,'sine',0.14);}
+   if(starT>0){r.slow=3.4;say('STAR BUMP — '+r.name+' SPINS!');jingle([1318,1046,784]);}
+   else if(shieldT>0){r.slow=2.6;say('BUBBLE BUMP!');beep(300,0.25,'sine',0.14);}
    else if(boostT<=0){speed*=0.55;shake=0.35;say('BUMPED '+r.name+'!');beep(140,0.3,'square',0.12);}
    px+=px<r.off?-0.25:0.25;}}
  // lap crossing
@@ -285,20 +312,37 @@ function drawBox(cx,cy,w,t){const bob=Math.sin(t*4+cx)*w*0.08;x.save();x.transla
  x.fillStyle=g;x.strokeStyle='#fff';x.lineWidth=Math.max(2,w*0.06);
  x.beginPath();x.roundRect(-w/2,-w/2,w,w,w*0.16);x.fill();x.stroke();
  txt('?',0,2,w*0.62,'#7a2400','center');x.restore();}
+function drawPeel(cx,cy,w){x.save();x.translate(cx,cy);
+ x.fillStyle='rgba(0,0,0,.3)';x.beginPath();x.ellipse(0,0,w*0.55,w*0.16,0,0,6.29);x.fill();
+ x.strokeStyle='#ffd94d';x.lineWidth=Math.max(2,w*0.16);x.lineCap='round';
+ for(const a of[-0.9,-0.35,0.25,0.85]){x.beginPath();x.moveTo(0,-w*0.12);
+  x.quadraticCurveTo(Math.sin(a)*w*0.5,-w*0.42,Math.sin(a)*w*0.62,-w*0.08);x.stroke();}
+ x.fillStyle='#e8b93d';x.beginPath();x.ellipse(0,-w*0.1,w*0.2,w*0.14,0,0,6.29);x.fill();
+ x.restore();}
 // ---------- render ----------
 let T=0;
 function render(){T+=1/60;
- // sky
+ // sky: golden hour on lap 1, dusk on lap 2, starry night by lap 3
+ const night=clamp(((lap-1)+clamp(pos/trackLen,0,1)-1.15)/1.1,0,1);
+ const mix=(a,b)=>{const pa=[1,3,5].map(i=>parseInt(a.substr(i,2),16)),
+  pb=[1,3,5].map(i=>parseInt(b.substr(i,2),16));
+  return 'rgb('+pa.map((v,i)=>Math.round(lerp(v,pb[i],night))).join(',')+')';};
  const sky=x.createLinearGradient(0,0,0,H*0.62);
- sky.addColorStop(0,'#2b1055');sky.addColorStop(0.45,'#8e2a6b');
- sky.addColorStop(0.78,'#ff7a45');sky.addColorStop(1,'#ffc65c');
+ sky.addColorStop(0,mix('#2b1055','#050818'));sky.addColorStop(0.45,mix('#8e2a6b','#1c1445'));
+ sky.addColorStop(0.78,mix('#ff7a45','#4a2456'));sky.addColorStop(1,mix('#ffc65c','#8e4a5e'));
  x.fillStyle=sky;x.fillRect(0,0,W,H);
+ if(night>0.25){x.fillStyle='rgba(255,255,255,'+(night*0.9)+')';
+  for(let i=0;i<110;i++){const sx2=(i*173)%W,sy2=(i*97)%300;
+   if((i*7)%5)x.fillRect(sx2,sy2,2,2);}
+  x.fillStyle='#f6f1e8';x.beginPath();x.arc(W*0.16,86,30,0,6.29);x.fill();
+  x.fillStyle=mix('#2b1055','#050818');x.beginPath();x.arc(W*0.16+14,76,26,0,6.29);x.fill();}
  // sun + clouds
  const sunX=W*0.72-((skyOff*40)%W+W)%W*0.2;
+ x.save();x.globalAlpha=1-night*0.92;
  const sg=x.createRadialGradient(sunX,300,10,sunX,300,190);
  sg.addColorStop(0,'rgba(255,240,180,.95)');sg.addColorStop(0.35,'rgba(255,180,90,.75)');
  sg.addColorStop(1,'rgba(255,140,80,0)');x.fillStyle=sg;x.fillRect(sunX-200,90,400,400);
- x.fillStyle='#ffe9a8';x.beginPath();x.arc(sunX,300,62,0,6.29);x.fill();
+ x.fillStyle='#ffe9a8';x.beginPath();x.arc(sunX,300,62,0,6.29);x.fill();x.restore();
  x.fillStyle='rgba(255,210,200,.5)';
  for(let i=0;i<6;i++){const cx2=((i*331-skyOff*160)%(W+320)+(W+320))%(W+320)-160,cy2=70+i*38;
   x.beginPath();x.ellipse(cx2,cy2,90,17,0,0,6.29);x.ellipse(cx2+55,cy2+6,64,13,0,0,6.29);x.fill();}
@@ -316,9 +360,11 @@ function render(){T+=1/60;
  const shx=shake?(Math.random()-0.5)*14*shake:0,shy=shake?(Math.random()-0.5)*10*shake:0;
  x.save();x.translate(shx,shy);
  // place rivals + boxes into segments (drawn far-to-near below)
- for(const s of segs)s.cars.length=0;
+ for(const s of segs){s.cars.length=0;s.peelList=[];}
  for(const r of rivals){const rd=((r.dist%trackLen)+trackLen)%trackLen;
   findSeg(rd).cars.push(r);}
+ for(const pl of peels){const pd=((pl.dist%trackLen)+trackLen)%trackLen;
+  findSeg(pd).peelList.push(pl);}
  const drawn=[];
  for(let n=0;n<DRAW;n++){const seg=segs[(baseSeg.index+n)%segs.length];
   seg.looped=seg.index<baseSeg.index;seg.fog=Math.exp(-FOG*n/DRAW);seg.clip=maxY;
@@ -355,6 +401,8 @@ function render(){T+=1/60;
    const sx=r1.x+sp.off*r1.w;if(sx>-300&&sx<W+300)drawSprite(sp.kind,sx,r1.y,r1.w);}
   for(const b of seg.boxes)if(!b.taken&&r1.w>14)
    drawBox(r1.x+b.off*r1.w,r1.y,clamp(r1.w*0.16,8,64),T);
+  for(const pl of seg.peelList){const pw=clamp(r1.w*0.13,5,52);
+   if(r1.y<H+20)drawPeel(r1.x+pl.off*r1.w,r1.y,pw);}
   for(const r of seg.cars){const kw=clamp(r1.w*0.46,6,300);
    if(r1.y<H+40)drawKart(r1.x+r.off*r1.w,r1.y-kw*0.30,kw,r.col,r.name,false,0,r.slow>0&&Math.random()<0.3);}}
  // player kart
@@ -365,10 +413,19 @@ function render(){T+=1/60;
   x.ellipse(W/2,H-118,168,128,0,0,6.29);x.fill();x.stroke();
   x.fillStyle='rgba(255,255,255,.7)';x.beginPath();
   x.ellipse(W/2-70,H-190,34,16,-0.6,0,6.29);x.fill();}
+ if(night>0.3){ // headlight cone sweeping the road ahead
+  const hg=x.createRadialGradient(W/2,H-180,30,W/2,H-260,430);
+  hg.addColorStop(0,'rgba(255,246,200,'+(0.34*night)+')');
+  hg.addColorStop(1,'rgba(255,246,200,0)');x.fillStyle=hg;
+  x.beginPath();x.moveTo(W/2-120,H-96);x.lineTo(W/2+120,H-96);
+  x.lineTo(W/2+330,H-430);x.lineTo(W/2-330,H-430);x.closePath();x.fill();}
+ if(starT>0){x.strokeStyle='rgba(255,217,77,.9)';x.lineWidth=6;
+  x.setLineDash([18,12]);x.lineDashOffset=-T*90;x.beginPath();
+  x.ellipse(W/2,H-118,182,140,0,0,6.29);x.stroke();x.setLineDash([]);}
  x.save();x.translate(W/2+steerVis*10,H-112+bounce);
  x.rotate(steerVis*0.045+drift*0.16+(spinT>0?Math.sin(T*20)*0.4:0));
  x.translate(-W/2,-(H-112));
- drawKart(W/2,H-112,300,COLS[0],'YOU',true,steerVis,boostT>0);
+ drawKart(W/2,H-112,300,COLS[playerCol],'YOU',true,steerVis,boostT>0);
  x.restore();
  for(const s of smoke){x.fillStyle='rgba(245,245,250,'+(0.55*s.t/0.7)+')';
   x.beginPath();x.arc(s.x,s.y,s.r,0,6.29);x.fill();}
@@ -393,14 +450,14 @@ function drawHUD(){
  rr(W-290,20,268,104,14,'rgba(16,10,36,.72)');
  txt(place()+'',W-252,62,58,'#ffd94d','left');
  txt('/ 8',W-196,72,26,'#fff');
- const order=[{n:'YOU',d:playerDist(),c:COLS[0]}]
+ const order=[{n:'YOU',d:playerDist(),c:COLS[playerCol]}]
   .concat(rivals.map(r=>({n:r.name,d:r.dist,c:r.col}))).sort((a,b)=>b.d-a.d);
  order.slice(0,3).forEach((o,i)=>{x.fillStyle=o.c;
   x.beginPath();x.arc(W-128,42+i*26,8,0,6.29);x.fill();
   txt((i+1)+'. '+o.n,W-112,42+i*26,17,o.n==='YOU'?'#ffd94d':'#fff');});
  // item slot
  rr(22,H-128,108,108,16,item?'rgba(255,170,40,.92)':'rgba(16,10,36,.66)');
- txt(item?({boost:'🌶',bubble:'◯',magnet:'🧲'})[item]:'?',76,H-86,44,item?'#5b2400':'#8b93ad','center');
+ txt(item?({boost:'🌶',bubble:'◯',magnet:'🧲',peel:'🍌',star:'★'})[item]:'?',76,H-86,44,item?'#5b2400':'#8b93ad','center');
  txt(item?item.toUpperCase():'ITEM',76,H-42,16,item?'#5b2400':'#8b93ad','center');
  // speedometer
  const kmh=Math.round(speed/MAXS*148);
@@ -413,7 +470,7 @@ function drawHUD(){
  for(const r of rivals){const f=clamp(r.dist/(3*trackLen),0,1);
   x.fillStyle=r.col;x.beginPath();x.arc(330+620*f,H-38,7,0,6.29);x.fill();}
  const pf=clamp(playerDist()/(3*trackLen),0,1);
- x.fillStyle=COLS[0];x.strokeStyle='#fff';x.lineWidth=3;
+ x.fillStyle=COLS[playerCol];x.strokeStyle='#fff';x.lineWidth=3;
  x.beginPath();x.arc(330+620*pf,H-38,10,0,6.29);x.fill();x.stroke();
  txt('🏁',962,H-38,20,'#fff','center');
  if(msgT>0){rr(W/2-260,140,520,58,16,'rgba(16,10,36,.78)');
@@ -434,7 +491,7 @@ function drawHUD(){
   i?x.lineTo(q[0],q[1]):x.moveTo(q[0],q[1]);});x.closePath();x.stroke();
  for(const r of rivals){const q=mp(r.dist/trackLen);x.fillStyle=r.col;
   x.beginPath();x.arc(q[0],q[1],4.5,0,6.29);x.fill();}
- const qp=mp(pos/trackLen);x.fillStyle=COLS[0];x.strokeStyle='#fff';x.lineWidth=2;
+ const qp=mp(pos/trackLen);x.fillStyle=COLS[playerCol];x.strokeStyle='#fff';x.lineWidth=2;
  x.beginPath();x.arc(qp[0],qp[1],6.5,0,6.29);x.fill();x.stroke();
  // drift charge meter under the kart
  if(drift||driftCharge>0){rr(W/2-110,224,220,18,9,'rgba(16,10,36,.7)');
@@ -451,30 +508,48 @@ function drawGrid(){
  for(let i=0;i<3;i++){x.fillStyle=(3-i)>=n?'#ff4040':'rgba(255,255,255,.25)';
   x.strokeStyle='#fff';x.lineWidth=4;x.beginPath();
   x.arc(W/2-90+i*90,300,34,0,6.29);x.fill();x.stroke();}
- txt(n>0?n:'GO!',W/2,392,64,'#fff','center');}
+ txt(n>0?n:'GO!',W/2,392,64,'#fff','center');
+ // pick your kart colour: keys 1-8 or click a swatch
+ rr(W/2-286,436,572,86,18,'rgba(16,10,36,.78)');
+ txt('YOUR KART — keys 1–8 or click',W/2,456,17,'#bfe3ff','center');
+ for(let i=0;i<8;i++){const sx2=W/2-252+i*64+28;
+  x.fillStyle=COLS[i];x.strokeStyle=i===playerCol?'#fff':'rgba(255,255,255,.35)';
+  x.lineWidth=i===playerCol?5:2;x.beginPath();x.arc(sx2,492,21,0,6.29);x.fill();x.stroke();
+  txt(i+1,sx2,492,16,'rgba(20,10,30,.85)','center');}}
 function drawFinish(){
  for(const c of confetti){c.x+=c.vx/60;c.y+=c.vy/60;c.r+=0.08;
   x.save();x.translate(c.x,c.y);x.rotate(c.r);x.fillStyle=c.c;
   x.fillRect(-6,-3,12,6);x.restore();}
- rr(W/2-380,150,760,330,26,'rgba(16,10,36,.88)');
+ rr(W/2-420,96,840,520,26,'rgba(16,10,36,.9)');
  txt(finishPlace===1?'🏆 YOU WIN!':'FINISH — '+finishPlace+(finishPlace===2?'nd':finishPlace===3?'rd':'th')+' PLACE',
-  W/2,226,52,finishPlace===1?'#ffd94d':'#fff','center');
- txt('Race time  '+fmt(raceT)+'    Best lap  '+(bestLap?fmt(bestLap):'-'),W/2,292,26,'#bfe3ff','center');
- const order=[{n:'YOU',d:playerDist(),c:COLS[0]}]
+  W/2,152,52,finishPlace===1?'#ffd94d':'#fff','center');
+ txt('Race time  '+fmt(raceT)+'    Best lap  '+(bestLap?fmt(bestLap):'-'),W/2,204,26,'#bfe3ff','center');
+ const order=[{n:'YOU',d:playerDist(),c:COLS[playerCol]}]
   .concat(rivals.map(r=>({n:r.name,d:r.dist,c:r.col}))).sort((a,b)=>b.d-a.d);
- order.forEach((o,i)=>{const cx2=W/2-260+(i%4)*175,cy2=356+Math.floor(i/4)*58;
-  x.fillStyle=o.c;x.beginPath();x.arc(cx2,cy2,11,0,6.29);x.fill();
-  txt((i+1)+'. '+o.n,cx2+18,cy2,20,o.n==='YOU'?'#ffd94d':'#fff');});
- txt('Press R or click to race again',W/2,452,20,'#fff','center');}
+ // podium ceremony: top 3 karts on stepped blocks under the trophy
+ const steps=[[1,-215,86],[0,0,128],[2,215,58]];
+ for(const[rank,off,ph]of steps){const o=order[rank];if(!o)continue;
+  const bx=W/2+off,by=478;
+  rr(bx-92,by-ph,184,ph,8,rank===0?'#c9932b':rank===1?'#8b93ad':'#a86a3d');
+  txt(rank+1,bx,by-ph/2,44,'rgba(255,255,255,.92)','center');
+  drawKart(bx,by-ph-34,150,o.c,o.n,o.n==='YOU',0,false);
+  if(o.n==='YOU')txt('YOU',bx,by-ph-118,22,'#ffd94d','center');}
+ txt('🏆',W/2,238,44,'#ffd94d','center');
+ order.slice(3).forEach((o,i)=>{const cx2=W/2-300+i*150;
+  x.fillStyle=o.c;x.beginPath();x.arc(cx2,528,10,0,6.29);x.fill();
+  txt((i+4)+'. '+o.n,cx2+16,528,19,o.n==='YOU'?'#ffd94d':'#fff');});
+ txt('Press R or click to race again',W/2,580,20,'#fff','center');}
 // ---------- staged screenshots (real renders of staged race states) ----------
 reset();
 const shot=location.hash;
-if(shot==='#shot2'){state='race';pos=trackLen*0.30;speed=MAXS*0.92;px=-0.25;lap=1;raceT=41.2;item='boost';boostT=1.6;msg='CAYENNE BOOST!';msgT=2;
+if(shot==='#shot2'){state='race';pos=trackLen*0.30;speed=MAXS*0.92;px=-0.25;lap=2;raceT=41.2;item='peel';boostT=1.6;starT=4;msg='★ CAYENNE STAR! ★';msgT=2;
+ peels=[{dist:playerDist()+SEG*9,off:0.3,arm:0},{dist:playerDist()+SEG*22,off:-0.4,arm:0}];
  drift=1;driftCharge=0.82;
  for(let i=0;i<26;i++)smoke.push({x:W/2-120+(i*37)%240,y:H-52-(i*13)%36,
   vx:-70,vy:-30,t:0.35+(i%5)*0.08,r:12+(i%6)*4});
  rivals.forEach((r,i)=>r.dist=playerDist()+ (i-2)*2600);}
-if(shot==='#shot3'){state='race';pos=trackLen*0.62;speed=MAXS*0.85;px=0.3;lap=3;raceT=118.4;bestLap=38.6;item='magnet';shieldT=4;msg='FINAL LAP!';msgT=2;
+if(shot==='#shot3'){state='race';pos=trackLen*0.62;speed=MAXS*0.85;px=0.3;lap=3;raceT=118.4;bestLap=38.6;item='star';shieldT=4;msg='FINAL LAP — NIGHT FALLS!';msgT=2;
+ peels=[{dist:playerDist()+SEG*14,off:-0.2,arm:0}];
  rivals.forEach((r,i)=>r.dist=playerDist()+ (i-3)*3400);}
 if(shot==='#shot4'){state='finish';lap=4;raceT=151.8;bestLap=38.6;finishPlace=1;pos=trackLen*0.02;
  rivals.forEach((r,i)=>r.dist=3*trackLen-(i+1)*5200);
