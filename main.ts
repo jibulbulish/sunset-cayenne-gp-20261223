@@ -4,8 +4,11 @@
 // desktop browser loads offline, no library and no network request.
 // A pseudo-3D kart racer at golden hour: 8 karts on a grid, 3 laps of
 // a desert circuit with climbs, sweepers and a canyon dip, item boxes
-// (cayenne boost, soap-bubble shield, magnet pull), a lap counter,
-// live position and standings, and a finish you can cross first.
+// (cayenne boost, soap-bubble shield, magnet pull), SHIFT drift
+// mini-turbos with tire smoke, a live minimap tracing the circuit,
+// grandstands, hot-air balloons, banners and floodlights, a lap
+// counter, live position and standings, and a finish you can cross
+// first.
 // This program copies game/ and screenshots/ from beside this file to
 // /output and writes /output/dossier.json with the vendored make.fun
 // library. Outside the grader, MAKEFUN_OUTPUT_DIR stands in for /output:
